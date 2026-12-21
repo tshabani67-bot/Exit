@@ -332,7 +332,7 @@ const TR={
 };
 function fadeKill(node,t,d){if(!node)return;try{const g=node.gain;g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(0,t+d)}catch(e){}setTimeout(()=>{try{node.disconnect()}catch(e){}},d*1000+400)}
 function setTrack(n){AU.want=n;if(!AU.ctx||AU.track===n)return;const c=AU.ctx,t=c.currentTime;fadeKill(AU.tb,t,.35);AU.tb=null;AU.track=n;AU.step=0;AU.next=t+.45;if(!TR[n])return;
- const tb=c.createGain();tb.gain.setValueAtTime(0,t);tb.gain.setValueAtTime(0,t+.4);tb.gain.linearRampToValueAtTime(1,t+1.2);tb.connect(AU.mbus);AU.tb=tb}
+ const tb=c.createGain();tb.gain.setValueAtTime(0,t);tb.gain.setValueAtTime(0,t+.4);tb.gain.linearRampToValueAtTime(({play:.5,boss:.55})[n]||1,t+1.2);tb.connect(AU.mbus);AU.tb=tb}
 function sfxCut(){if(!AU.ctx||!AU.sx)return;const t=AU.ctx.currentTime;fadeKill(AU.sx,t,.08);AU.sx=AU.ctx.createGain();AU.sx.connect(AU.sg)}
 function auMute(on){const c=AU.ctx;if(!c||!AU.master)return;const g=AU.master.gain,t=c.currentTime;g.cancelScheduledValues(t);if(on){AU.sleep=1;g.setValueAtTime(0,t);try{AU.master.disconnect()}catch(e){}try{c.suspend()}catch(e){}}else{AU.sleep=0;try{AU.master.disconnect()}catch(e){}AU.master.connect(AU.comp);g.setValueAtTime(0,t);g.setValueAtTime(0,t+.05);g.linearRampToValueAtTime(.9,t+.45);AU.next=mx(AU.next,t+.1)}}
 function auWake(){if(!AU.sleep||AU.blurred||AU.ioM||AU.tc||document.hidden||!AU.ctx)return;try{const r=AU.ctx.resume();r&&r.catch&&r.catch(()=>{})}catch(e){}auMute(0)}
