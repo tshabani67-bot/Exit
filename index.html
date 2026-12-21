@@ -30,7 +30,10 @@ button:focus-visible{outline:3px solid var(--red2);outline-offset:3px}
 /* Ladebildschirm */
 #load{justify-content:space-between;padding-top:calc(14vh + env(safe-area-inset-top,0px));background:linear-gradient(transparent 55%,rgba(7,3,4,.85))}
 .lhead{display:grid;justify-items:center;gap:6px}
-.lbot{width:min(560px,100%);display:grid;gap:14px;justify-items:center}
+.lbot{width:min(560px,100%);display:grid;gap:14px;justify-items:center;position:relative}
+.ltap{display:none;position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);margin:0;text-align:center;color:#fff;font-weight:800;letter-spacing:.22em;text-transform:uppercase;font-size:15px;text-shadow:0 0 14px rgba(255,90,110,.8),0 2px 6px #000;animation:tapP 1.8s ease-in-out infinite}
+#load.wait .ltap{display:block}#load .lbar,#load .lrow{transition:opacity .6s}#load.wait .lbar,#load.wait .lrow{opacity:0}
+@keyframes tapP{0%,100%{opacity:.45;transform:translateY(-50%) scale(.97)}50%{opacity:1;transform:translateY(-50%) scale(1.03)}}
 @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
 @keyframes breathe{0%,100%{box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 6px 18px rgba(227,38,59,.4),0 2px 0 #5c0a16}50%{box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 6px 38px rgba(255,58,80,.85),0 2px 0 #5c0a16}}
 .lbar{position:relative;width:100%;height:18px;border-radius:999px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),inset 0 3px 8px rgba(0,0,0,.6),0 8px 24px rgba(0,0,0,.5)}
@@ -222,10 +225,11 @@ input[type=range]:disabled{opacity:.35}
 <canvas id="c"></canvas>
 <div id="sa" style="position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);pointer-events:none"></div>
 <button id="pb" aria-label="Pause"><svg viewBox="0 0 20 20"><rect x="4" y="3" width="4.5" height="14" rx="2.2" fill="#fbeaec"/><rect x="11.5" y="3" width="4.5" height="14" rx="2.2" fill="#fbeaec"/></svg></button>
-<div class="scr on" id="load">
+<div class="scr on wait" id="load">
  <div class="lhead"><div class="logo" aria-label="ExO"><span style="--d:.2s">E</span><span style="--d:.4s">x</span><span style="--d:.6s">O</span></div><p class="tag">Überlebe die Horde</p></div>
  <div class="lbot">
   <div class="lbar" id="lbar"><i id="lfill"></i></div>
+  <p class="ltap" id="ltap">Tippe zum Starten</p>
   <div class="lrow"><span id="ltxt">Der Blutmond geht auf …</span><b id="lpct">0 %</b></div>
  </div>
 </div>
@@ -307,12 +311,12 @@ function auInit(){
   const comp=c.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=4;comp.connect(c.destination);
   AU.master=c.createGain();AU.master.gain.value=.9;AU.master.connect(comp);
   AU.mg=c.createGain();AU.sg=c.createGain();AU.mg.connect(AU.master);AU.sg.connect(AU.master);
-  AU.mbus=c.createGain();AU.mbus.connect(AU.mg);
+  AU.mbus=c.createGain();AU.mbus.connect(AU.mg);AU.sx=c.createGain();AU.sx.connect(AU.sg);
   const dl=c.createDelay(1);dl.delayTime.value=.36;const fb=c.createGain();fb.gain.value=.3;const wet=c.createGain();wet.gain.value=.25;const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2200;
   AU.mbus.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);lp.connect(wet);wet.connect(AU.mg);
   const len=c.sampleRate,b=c.createBuffer(1,len,c.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=R()*2-1;AU.noise=b;
   applyVol();setInterval(sched,25);if(AU.want)setTrack(AU.want);
- }catch(e){AU.ctx=null}
+ }catch(e){AU.ctx=null;lgo=true}
 }
 function applyVol(){if(!AU.ctx)return;const t=AU.ctx.currentTime;AU.mg.gain.setTargetAtTime(SV.mOn?SV.mVol*.6:0,t,.08);AU.sg.gain.setTargetAtTime(SV.sOn?SV.sVol*.9:0,t,.03)}
 const NOTE=n=>440*Math.pow(2,(n-69)/12);
@@ -326,11 +330,14 @@ const TR={
  play:{bpm:126,ch:[[57,60,64],[53,57,60],[55,59,62],[52,56,59]]},
  boss:{bpm:142,ch:[[57,60,64],[58,62,65],[57,60,64],[56,59,63]]}
 };
-function setTrack(n){AU.want=n;if(!AU.ctx||AU.track===n)return;const c=AU.ctx,t=c.currentTime;if(AU.track&&AU.mbus){const gg=AU.mbus.gain;gg.cancelScheduledValues(t);gg.setValueAtTime(gg.value,t);gg.linearRampToValueAtTime(.0001,t+.12);gg.linearRampToValueAtTime(1,t+.5)}AU.track=n;AU.step=0;AU.next=t+.14}
+function fadeKill(node,t,d){if(!node)return;try{const g=node.gain;g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(0,t+d)}catch(e){}setTimeout(()=>{try{node.disconnect()}catch(e){}},d*1000+400)}
+function setTrack(n){AU.want=n;if(!AU.ctx||AU.track===n)return;const c=AU.ctx,t=c.currentTime;fadeKill(AU.tb,t,.35);AU.tb=null;AU.track=n;AU.step=0;AU.next=t+.45;if(!TR[n])return;
+ const tb=c.createGain();tb.gain.setValueAtTime(0,t);tb.gain.setValueAtTime(0,t+.4);tb.gain.linearRampToValueAtTime(1,t+1.2);tb.connect(AU.mbus);AU.tb=tb}
+function sfxCut(){if(!AU.ctx||!AU.sx)return;const t=AU.ctx.currentTime;fadeKill(AU.sx,t,.08);AU.sx=AU.ctx.createGain();AU.sx.connect(AU.sg)}
 function auMute(on){const c=AU.ctx;if(!c||!AU.master)return;const g=AU.master.gain,t=c.currentTime;g.cancelScheduledValues(t);if(on){g.setValueAtTime(0,t);try{c.suspend()}catch(e){}}else{g.setValueAtTime(0,t);g.linearRampToValueAtTime(.9,t+.35)}}
-function sched(){const c=AU.ctx;if(!c||!AU.track||c.state!=='running')return;const tr=TR[AU.track],spb=60/tr.bpm/4;if(AU.next<c.currentTime+.01){const miss=Math.ceil((c.currentTime+.02-AU.next)/spb);AU.step+=miss;AU.next+=miss*spb}
+function sched(){const c=AU.ctx;if(!c||!AU.track||!AU.tb||c.state!=='running')return;const tr=TR[AU.track],spb=60/tr.bpm/4;if(AU.next<c.currentTime+.01){const miss=Math.ceil((c.currentTime+.02-AU.next)/spb);AU.step+=miss;AU.next+=miss*spb}
  while(AU.next<c.currentTime+.2){try{step(AU.track,tr,AU.step,AU.next,spb)}catch(e){}AU.next+=spb;AU.step++}}
-function step(name,tr,s,t,spb){const d=AU.mbus,b=s%16,bar=fl(s/16),ch=tr.ch[bar%4];
+function step(name,tr,s,t,spb){const d=AU.tb,b=s%16,bar=fl(s/16),ch=tr.ch[bar%4];
  if(name==='intro'){
   if(b===0){for(const n of ch){tone(t,NOTE(n),spb*17,'triangle',.03,1100,d,1.6,1.8);tone(t,NOTE(n+12)*1.004,spb*17,'sine',.018,0,d,1.8,1.8)}tone(t,NOTE(ch[0]-24),spb*16,'sine',.12,0,d,1.2,1.4)}
   if(b%4===2&&(bar+b)%3!==0){const ar=[2,0,1,2];tone(t,NOTE(ch[ar[(b>>2)%4]]+24),1.4,'sine',.035,0,d,.006,1.3);tone(t+.004,NOTE(ch[ar[(b>>2)%4]]+36),.5,'sine',.01,0,d,.004,.5)}
@@ -359,23 +366,23 @@ function step(name,tr,s,t,spb){const d=AU.mbus,b=s%16,bar=fl(s/16),ch=tr.ch[bar%
  }}
 const lastS={},LIM={shot:45,hit:28,kill:38,ui:60,cast:120,warn:150};
 const SFX={
- shot(){const t=AU.ctx.currentTime,d=AU.sg;nz(t,.08,.16,'bandpass',2400,.8,d,900);const o=tone(t,210,.05,'triangle',.2,0,d,.002,.04);o.frequency.exponentialRampToValueAtTime(55,t+.08)},
- hit(){const t=AU.ctx.currentTime;nz(t,.04,.06,'highpass',3000,1,AU.sg)},
- kill(){const t=AU.ctx.currentTime,d=AU.sg;nz(t,.18,.12,'lowpass',1800,2,d,200);const o=tone(t,520,.08,'sine',.06,0,d,.002,.05);o.frequency.exponentialRampToValueAtTime(120,t+.12)},
- lvl(){const t=AU.ctx.currentTime;[64,67,71,76].forEach((n,i)=>tone(t+i*.07,NOTE(n+12),.25,'triangle',.11,0,AU.sg,.004,.3))},
- pick(){const t=AU.ctx.currentTime;tone(t,NOTE(88),.15,'sine',.12,0,AU.sg,.003,.2);tone(t+.06,NOTE(95),.2,'sine',.08,0,AU.sg,.003,.25)},
- hurt(){const t=AU.ctx.currentTime,d=AU.sg;const o=tone(t,140,.12,'sawtooth',.16,900,d,.002,.06);o.frequency.exponentialRampToValueAtTime(50,t+.15);nz(t,.1,.1,'lowpass',900,1,d)},
- boss(){const t=AU.ctx.currentTime,d=AU.sg;for(const f of[55,58,82]){const o=tone(t,f,1.1,'sawtooth',.14,600,d,.05,.4);o.frequency.exponentialRampToValueAtTime(f*.7,t+1.2)}nz(t,1,.12,'lowpass',500,1,d,150)},
- warn(){const t=AU.ctx.currentTime;const o=tone(t,420,.22,'square',.04,1800,AU.sg,.01,.05);o.frequency.exponentialRampToValueAtTime(880,t+.22)},
- cast(){const t=AU.ctx.currentTime;nz(t,.3,.08,'bandpass',1200,3,AU.sg,4000);tone(t,NOTE(76),.2,'triangle',.05,0,AU.sg,.01,.15)},
- slam(){const t=AU.ctx.currentTime,d=AU.sg;kick(t,.8,d);nz(t,.5,.2,'lowpass',600,1,d,80)},
- beam(){const t=AU.ctx.currentTime;const o=tone(t,110,1.6,'sawtooth',.06,900,AU.sg,.05,.2);o.frequency.linearRampToValueAtTime(160,t+1.6)},
- boom(){const t=AU.ctx.currentTime;kick(t,.5,AU.sg);nz(t,.35,.18,'lowpass',1400,1,AU.sg,120)},
- spit(){const t=AU.ctx.currentTime;nz(t,.12,.08,'bandpass',900,4,AU.sg,300)},
- ebene(){const t=AU.ctx.currentTime;tone(t,NOTE(81),.12,'sine',.07,0,AU.sg,.003,.2);tone(t+.08,NOTE(88),.18,'sine',.06,0,AU.sg,.003,.25)},
- win(){const t=AU.ctx.currentTime;[60,64,67,72,76,79,84].forEach((n,i)=>tone(t+i*.09,NOTE(n),.4,'triangle',.1,0,AU.sg,.004,.4))},
- lose(){const t=AU.ctx.currentTime;[64,60,57,52].forEach((n,i)=>tone(t+i*.22,NOTE(n),.5,'sawtooth',.06,900,AU.sg,.01,.4))},
- ui(){const t=AU.ctx.currentTime;tone(t,NOTE(84),.05,'sine',.06,0,AU.sg,.002,.05)}
+ shot(){const t=AU.ctx.currentTime,d=AU.sx;nz(t,.08,.16,'bandpass',2400,.8,d,900);const o=tone(t,210,.05,'triangle',.2,0,d,.002,.04);o.frequency.exponentialRampToValueAtTime(55,t+.08)},
+ hit(){const t=AU.ctx.currentTime;nz(t,.04,.06,'highpass',3000,1,AU.sx)},
+ kill(){const t=AU.ctx.currentTime,d=AU.sx;nz(t,.18,.12,'lowpass',1800,2,d,200);const o=tone(t,520,.08,'sine',.06,0,d,.002,.05);o.frequency.exponentialRampToValueAtTime(120,t+.12)},
+ lvl(){const t=AU.ctx.currentTime;[64,67,71,76].forEach((n,i)=>tone(t+i*.07,NOTE(n+12),.25,'triangle',.11,0,AU.sx,.004,.3))},
+ pick(){const t=AU.ctx.currentTime;tone(t,NOTE(88),.15,'sine',.12,0,AU.sx,.003,.2);tone(t+.06,NOTE(95),.2,'sine',.08,0,AU.sx,.003,.25)},
+ hurt(){const t=AU.ctx.currentTime,d=AU.sx;const o=tone(t,140,.12,'sawtooth',.16,900,d,.002,.06);o.frequency.exponentialRampToValueAtTime(50,t+.15);nz(t,.1,.1,'lowpass',900,1,d)},
+ boss(){const t=AU.ctx.currentTime,d=AU.sx;for(const f of[55,58,82]){const o=tone(t,f,1.1,'sawtooth',.14,600,d,.05,.4);o.frequency.exponentialRampToValueAtTime(f*.7,t+1.2)}nz(t,1,.12,'lowpass',500,1,d,150)},
+ warn(){const t=AU.ctx.currentTime;const o=tone(t,420,.22,'square',.04,1800,AU.sx,.01,.05);o.frequency.exponentialRampToValueAtTime(880,t+.22)},
+ cast(){const t=AU.ctx.currentTime;nz(t,.3,.08,'bandpass',1200,3,AU.sx,4000);tone(t,NOTE(76),.2,'triangle',.05,0,AU.sx,.01,.15)},
+ slam(){const t=AU.ctx.currentTime,d=AU.sx;kick(t,.8,d);nz(t,.5,.2,'lowpass',600,1,d,80)},
+ beam(){const t=AU.ctx.currentTime;const o=tone(t,110,1.6,'sawtooth',.06,900,AU.sx,.05,.2);o.frequency.linearRampToValueAtTime(160,t+1.6)},
+ boom(){const t=AU.ctx.currentTime;kick(t,.5,AU.sx);nz(t,.35,.18,'lowpass',1400,1,AU.sx,120)},
+ spit(){const t=AU.ctx.currentTime;nz(t,.12,.08,'bandpass',900,4,AU.sx,300)},
+ ebene(){const t=AU.ctx.currentTime;tone(t,NOTE(81),.12,'sine',.07,0,AU.sx,.003,.2);tone(t+.08,NOTE(88),.18,'sine',.06,0,AU.sx,.003,.25)},
+ win(){const t=AU.ctx.currentTime;[60,64,67,72,76,79,84].forEach((n,i)=>tone(t+i*.09,NOTE(n),.4,'triangle',.1,0,AU.sx,.004,.4))},
+ lose(){const t=AU.ctx.currentTime;[69,65,62,57].forEach((n,i)=>tone(t+.1+i*.2,NOTE(n),.9,'triangle',.06,1500,AU.sx,.02,.8));tone(t+.1,NOTE(45),2.2,'sine',.08,0,AU.sx,.3,1.5)},
+ ui(){const t=AU.ctx.currentTime;tone(t,NOTE(84),.05,'sine',.06,0,AU.sx,.002,.05)}
 };
 function sfx(n){if(!AU.ctx||!SV.sOn||AU.ctx.state!=='running')return;const now=performance.now();if(now-(lastS[n]||0)<(LIM[n]||0))return;lastS[n]=now;try{SFX[n]()}catch(e){}}
 
@@ -1233,7 +1240,7 @@ document.addEventListener('click',e=>{if(e.target.closest('button'))sfx('ui')},t
 
 /* ================= Menü ================= */
 function goldHTML(){return `${svg('gold')}${SV.gold.toLocaleString('de-DE')}`}
-function menu(){state='menu';setPal(0);TH=THM[0];setTrack('menu');
+function menu(){const wasP=state!=='menu'&&state!=='load';state='menu';setPal(0);TH=THM[0];if(wasP)sfxCut();setTrack('menu');
  $('#mgold').innerHTML=goldHTML()+' Gold';for(const c of document.querySelectorAll('.gch'))c.innerHTML=goldHTML();
  const nx=mn(100,SV.ru[SV.rg]);$('#play').dataset.l=nx;$('#mreg').textContent=`${REG[SV.rg].n} · Level ${nx}`;
  const st=stats();$('#mang').innerHTML=`${svg('dm')} <b>${kfmt(14*st.dm)}</b> ANG`;$('#mlp').innerHTML=`${svg('hp')} <b>${kfmt(st.mh)}</b> LP`;
@@ -1335,9 +1342,9 @@ function pick(){const a=avail();return a[fl(R()*a.length)]}
 function gainXp(v){P.xp+=v;while(P.xp>=need(P.lv)){P.xp-=need(P.lv);P.lv++;pend++}}
 function hurt(d){if(P.inv>0||state!=='play'||endT>=0)return;d*=1-mn(.6,P.df);P.hp-=d;P.inv=.4;P.fl=.12;P.hv=.35;sfx('hurt');if(P.hp<=0){P.hp=0;finish(false)}}
 function finish(win){if(endT>=0)return;endWin=win;endT=win?1.6:.9;
- if(win){for(const e of E)if(!e.dead&&!e.boss){e.dead=true;for(let i=0;i<4;i++){const a=R()*TAU;PT.push({x:e.x,y:e.y,vx:cos(a)*120,vy:sin(a)*120,l:.5,m:.5,s:4,c:'#d8ff9a'})}}EB=[];TG=[];HZ=[];SW=[];toast={t:2,s:'Level geschafft!'};sfx('win');setTrack('menu')}
- else{sfx('lose');setTrack('menu')}}
-function showEnd(){state='over';const win=endWin;let g;
+ if(win){for(const e of E)if(!e.dead&&!e.boss){e.dead=true;for(let i=0;i<4;i++){const a=R()*TAU;PT.push({x:e.x,y:e.y,vx:cos(a)*120,vy:sin(a)*120,l:.5,m:.5,s:4,c:'#d8ff9a'})}}EB=[];TG=[];HZ=[];SW=[];toast={t:2,s:'Level geschafft!'};sfxCut();sfx('win');setTrack('none')}
+ else{sfxCut();sfx('lose');setTrack('none')}}
+function showEnd(){state='over';setTrack('menu');const win=endWin;let g;
  if(win){const dl=DL();g=Math.round(40+dl*15+(isBossLv()?150+dl*10:70+dl*6));const first=LV>=SV.ru[RG];SV.ru[RG]=mx(SV.ru[RG],mn(101,LV+1));if(!first)g=fl(g*.5)}else g=fl((eb-1)*(.8+DL()*.12));
  SV.gold+=g;save();
  const ot=$('#ot');ot.textContent=win?(LV===100?'Schlachtfeld geschafft!':'Level geschafft!'):'Gefallen';ot.classList.toggle('win',win);
@@ -1613,16 +1620,18 @@ function ri2(a,b){return a+fl(R()*(b-a+1))}
 /* ================= Ladebildschirm ================= */
 const STEPS=[[0,0],[41,2.8],[41,3.9],[60,6.2],[60,7.2],[93,10.6],[93,11.8],[100,12.6]];
 const LTXT=[[0,'Der Blutmond geht auf …'],[22,'Die Horde erwacht …'],[41,'Gräber öffnen sich …'],[60,'Schärfe die Kugeln …'],[78,'Rufe die Bosse …'],[93,'Fast bereit …'],[100,'Bereit zum Kampf']];
-let lt=0,lpLast=-1,jobs=[],loaded=false;
+let lt=0,lpLast=-1,jobs=[],loaded=false,lgo=false;
+function lGo(){if(lgo)return;lgo=true;$('#load').classList.remove('wait')}
 function queueJobs(){for(const k in ED){const r=ED[k].r;jobs.push(()=>sprite(k,r));jobs.push(()=>sprite(k,Math.round(r*1.5)))}jobs.push(()=>{TILES[0]=TILES[0]||buildTile(0)})}
 function loadTick(dt){
  const t0=performance.now();while(jobs.length&&performance.now()-t0<10)jobs.shift()();
+ if(!lgo){if(AU.ctx&&AU.ctx.state==='running')lGo();else return}
  lt+=dt;let p=100;for(let i=1;i<STEPS.length;i++){const [p0,t0b]=STEPS[i-1],[p1,t1]=STEPS[i];if(lt<t1){const k=(lt-t0b)/(t1-t0b),e=k<.5?2*k*k:1-((-2*k+2)**2)/2;p=p0+(p1-p0)*e;break}}
  if(jobs.length&&p>99)p=99;
  let hold=false;for(let i=1;i<STEPS.length;i++)if(STEPS[i][0]===STEPS[i-1][0]&&lt>STEPS[i-1][1]&&lt<STEPS[i][1])hold=true;$('#lbar').classList.toggle('hold',hold);
  lProg=p/100;const pi=fl(p);if(pi!==lpLast){lpLast=pi;$('#lfill').style.width=`calc(${p}% - ${p/100*6}px)`;$('#lpct').textContent=pi+' %';let tx='';for(const [a,s] of LTXT)if(pi>=a)tx=s;$('#ltxt').textContent=tx}
  if(pi>=100&&!loaded){loaded=true;$('#lbar').classList.add('full');setTimeout(()=>{if(state==='load')menu()},650)}}
-function unlock(){if(AU.ctx&&AU.ctx.state==='running')return;auInit();const c=AU.ctx;if(!c)return;
+function unlock(){lGo();if(AU.ctx&&AU.ctx.state==='running')return;auInit();const c=AU.ctx;if(!c)return;
  try{const b=c.createBuffer(1,1,22050),src=c.createBufferSource();src.buffer=b;src.connect(c.destination);src.start(0)}catch(e){}
  try{const r=c.resume();r&&r.catch&&r.catch(()=>{})}catch(e){}}
 for(const ev of['pointerdown','pointerup','touchstart','touchend','mousedown','click','keydown'])addEventListener(ev,unlock,true);
