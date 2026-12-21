@@ -335,8 +335,8 @@ function setTrack(n){AU.want=n;if(!AU.ctx||AU.track===n)return;const c=AU.ctx,t=
  const tb=c.createGain();tb.gain.setValueAtTime(0,t);tb.gain.setValueAtTime(0,t+.4);tb.gain.linearRampToValueAtTime(1,t+1.2);tb.connect(AU.mbus);AU.tb=tb}
 function sfxCut(){if(!AU.ctx||!AU.sx)return;const t=AU.ctx.currentTime;fadeKill(AU.sx,t,.08);AU.sx=AU.ctx.createGain();AU.sx.connect(AU.sg)}
 function auMute(on){const c=AU.ctx;if(!c||!AU.master)return;const g=AU.master.gain,t=c.currentTime;g.cancelScheduledValues(t);if(on){AU.sleep=1;g.setValueAtTime(0,t);try{AU.master.disconnect()}catch(e){}try{c.suspend()}catch(e){}}else{AU.sleep=0;try{AU.master.disconnect()}catch(e){}AU.master.connect(AU.comp);g.setValueAtTime(0,t);g.setValueAtTime(0,t+.05);g.linearRampToValueAtTime(.9,t+.45);AU.next=mx(AU.next,t+.1)}}
-function auWake(){if(!AU.sleep||document.hidden||!AU.ctx)return;try{const r=AU.ctx.resume();r&&r.catch&&r.catch(()=>{})}catch(e){}auMute(0)}
-function sched(){const c=AU.ctx;if(!c)return;if(performance.now()-lastF>220||document.hidden){if(!AU.sleep){AU.sleep=1;auMute(1)}return}if(!AU.track||!AU.tb||c.state!=='running')return;const tr=TR[AU.track],spb=60/tr.bpm/4;if(AU.next<c.currentTime+.01){const miss=Math.ceil((c.currentTime+.02-AU.next)/spb);AU.step+=miss;AU.next+=miss*spb}
+function auWake(){if(!AU.sleep||AU.blurred||document.hidden||!AU.ctx)return;try{const r=AU.ctx.resume();r&&r.catch&&r.catch(()=>{})}catch(e){}auMute(0)}
+function sched(){const c=AU.ctx;if(!c)return;if(performance.now()-lastF>150||document.hidden){if(!AU.sleep){AU.sleep=1;auMute(1)}return}if(!AU.track||!AU.tb||c.state!=='running')return;const tr=TR[AU.track],spb=60/tr.bpm/4;if(AU.next<c.currentTime+.01){const miss=Math.ceil((c.currentTime+.02-AU.next)/spb);AU.step+=miss;AU.next+=miss*spb}
  while(AU.next<c.currentTime+.2){try{step(AU.track,tr,AU.step,AU.next,spb)}catch(e){}AU.next+=spb;AU.step++}}
 function step(name,tr,s,t,spb){const d=AU.tb,b=s%16,bar=fl(s/16),ch=tr.ch[bar%4];
  if(name==='intro'){
@@ -1302,7 +1302,8 @@ function start(l,rg=SV.rg){auInit();RG=mn(4,mx(0,rg|0));setPal(RG);TH=THM[RG];LV
 $('#ra').onclick=()=>start(endWin?mn(100,LV+1):LV,RG);$('#om').onclick=menu;$('#pm').onclick=menu;$('#rs').onclick=()=>{state='play';show('')};
 const pause=()=>{if(state==='play'){state='pause';show('ps')}};$('#pb').onclick=pause;
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();auMute(1)}else{lastF=performance.now();auWake()}});
-for(const ev of['pagehide','freeze'])addEventListener(ev,()=>auMute(1));addEventListener('pageshow',()=>{lastF=performance.now();auWake()});
+for(const ev of['pagehide','freeze'])addEventListener(ev,()=>auMute(1));
+addEventListener('blur',()=>{AU.blurred=1;auMute(1)});addEventListener('focus',()=>{AU.blurred=0;lastF=performance.now();auWake()});addEventListener('pageshow',()=>{lastF=performance.now();auWake()});
 addEventListener('keydown',e=>{KY[e.code]=1;if(e.code==='Escape'||e.code==='KeyP'){if(!$('#set').hidden){$('#set').hidden=true;save()}else if(state==='play')pause();else if(state==='pause')$('#rs').onclick()}if(state==='lv'&&e.key>='1'&&e.key<='5'){const b=$('#cards').children[+e.key-1];b&&b.click()}});
 addEventListener('keyup',e=>{KY[e.code]=0});
 addEventListener('pointerdown',e=>{if(state!=='play'||JS||(e.target.closest&&e.target.closest('button,#set')))return;JS={id:e.pointerId,ox:e.clientX*D,oy:e.clientY*D,x:e.clientX*D,y:e.clientY*D};if(e.target===C)try{C.setPointerCapture(e.pointerId)}catch(x){}});
@@ -1632,7 +1633,7 @@ function loadTick(dt){
  let hold=false;for(let i=1;i<STEPS.length;i++)if(STEPS[i][0]===STEPS[i-1][0]&&lt>STEPS[i-1][1]&&lt<STEPS[i][1])hold=true;$('#lbar').classList.toggle('hold',hold);
  lProg=p/100;const pi=fl(p);if(pi!==lpLast){lpLast=pi;$('#lfill').style.width=`calc(${p}% - ${p/100*6}px)`;$('#lpct').textContent=pi+' %';let tx='';for(const [a,s] of LTXT)if(pi>=a)tx=s;$('#ltxt').textContent=tx}
  if(pi>=100&&!loaded){loaded=true;$('#lbar').classList.add('full');setTimeout(()=>{if(state==='load')menu()},650)}}
-function unlock(){lGo();if(AU.sleep){lastF=performance.now();auWake()}if(AU.ctx&&AU.ctx.state==='running')return;auInit();const c=AU.ctx;if(!c)return;
+function unlock(){lGo();if(AU.blurred){AU.blurred=0}try{if(!document.hasFocus())window.focus()}catch(e){}if(AU.sleep){lastF=performance.now();auWake()}if(AU.ctx&&AU.ctx.state==='running')return;auInit();const c=AU.ctx;if(!c)return;
  try{const b=c.createBuffer(1,1,22050),src=c.createBufferSource();src.buffer=b;src.connect(c.destination);src.start(0)}catch(e){}
  try{const r=c.resume();r&&r.catch&&r.catch(()=>{})}catch(e){}}
 for(const ev of['pointerdown','pointerup','touchstart','touchend','mousedown','click','keydown'])addEventListener(ev,unlock,true);
